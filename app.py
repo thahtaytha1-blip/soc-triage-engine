@@ -1,52 +1,31 @@
-import streamlit as st
-from google import genai
-from google.genai import types
-from scapy.all import rdpcap, IP, TCP, UDP, Raw
-import tempfile
 import os
+
+import streamlit as st
+
+from soc_engine import engine, gemini
+from soc_engine.pcap import pcap_to_csv
 
 st.set_page_config(page_title="SOC Triage & Threat Hunting Engine", page_icon="🛡️", layout="wide")
 
-# FIX 1: @st.cache_data stops Scapy from re-parsing the same PCAP file on every click!
+
 @st.cache_data
 def parse_pcap_bytes(pcap_bytes):
-    """Parses raw PCAP bytes using Scapy into a compact CSV summary for the LLM."""
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".pcap") as tmp:
-        tmp.write(pcap_bytes)
-        tmp_path = tmp.name
+    """Cached so the same capture is not parsed again on every click."""
+    return pcap_to_csv(pcap_bytes)
 
-    packets = rdpcap(tmp_path)
-    os.remove(tmp_path)
 
-    rows = ["Packet_No,Src_IP,Src_Port,Dst_IP,Dst_Port,Protocol,Flags,Payload_Snippet"]
-    for i, pkt in enumerate(packets, 1):
-        if IP in pkt:
-            src_ip = pkt[IP].src
-            dst_ip = pkt[IP].dst
-            proto = "OTHER"
-            sport, dport, flags = "-", "-", "-"
-            if TCP in pkt:
-                proto = "TCP"
-                sport = pkt[TCP].sport
-                dport = pkt[TCP].dport
-                flags = str(pkt[TCP].flags)
-            elif UDP in pkt:
-                proto = "UDP"
-                sport = pkt[UDP].sport
-                dport = pkt[UDP].dport
-            payload = ""
-            if Raw in pkt:
-                payload = pkt[Raw].load.decode("utf-8", errors="ignore").strip().replace("\r", " ").replace("\n", " ")[:80]
-            rows.append(f"{i},{src_ip},{sport},{dst_ip},{dport},{proto},{flags},{payload}")
-    return "\n".join(rows)
-
-# FIX 2: @st.cache_data caches the AI report so clicking the same logs twice returns in 0.01 seconds!
 @st.cache_data(show_spinner=False)
 def load_default_logs():
-    auth = open("sample_logs/auth.log").read() if os.path.exists("sample_logs/auth.log") else ""
-    sysm = open("sample_logs/sysmon.json").read() if os.path.exists("sample_logs/sysmon.json") else ""
-    net = open("sample_logs/network_flows.csv").read() if os.path.exists("sample_logs/network_flows.csv") else ""
-    return auth, sysm, net
+    texts = []
+    for name in ("auth.log", "sysmon.json", "network_flows.csv"):
+        path = os.path.join("sample_logs", name)
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                texts.append(f.read())
+        else:
+            texts.append("")
+    return tuple(texts)
+
 
 st.title("🛡️ Multi-Source SOC Triage & Threat Hunting Engine")
 st.caption("Automated Cross-Log Correlation (Linux Auth + Sysmon + Scapy PCAP Parser), MITRE ATT&CK Mapping & Sigma Generation")
@@ -58,11 +37,16 @@ with st.sidebar:
         type="password",
         value=os.environ.get("GEMINI_API_KEY", "")
     )
-    model_name = st.selectbox("Model", ["gemini-3.8-flash", "gemini-4-argon"])
-    fast_mode = st.checkbox("⚡ Instant Mode (Disable Deep Thinking Delay)", value=True)
-    
+    model_name = st.selectbox(
+        "Model",
+        gemini.MODELS,
+        help="gemini-4-neon needs an API project with billing enabled.",
+    )
+    fast_mode = st.checkbox("⚡ Instant Mode (Lowest Thinking Level)", value=True)
+
     st.markdown("---")
     st.header("📤 Upload Custom Logs (Optional)")
+    st.caption("Use synthetic logs only. Google may use free-tier content to improve its products.")
     uploaded_auth = st.file_uploader("Upload auth.log", type=["log", "txt"])
     uploaded_sysmon = st.file_uploader("Upload sysmon.json", type=["json", "txt"])
     uploaded_pcap = st.file_uploader("Upload Network Capture (.pcap)", type=["pcap", "pcapng", "csv"])
@@ -70,11 +54,11 @@ with st.sidebar:
 auth_data, sysmon_data, net_data = load_default_logs()
 
 if uploaded_auth:
-    auth_data = uploaded_auth.read().decode("utf-8", errors="ignore")
+    auth_data = uploaded_auth.getvalue().decode("utf-8", errors="ignore")
 if uploaded_sysmon:
-    sysmon_data = uploaded_sysmon.read().decode("utf-8", errors="ignore")
+    sysmon_data = uploaded_sysmon.getvalue().decode("utf-8", errors="ignore")
 if uploaded_pcap:
-    if uploaded_pcap.name.endswith((".pcap", ".pcapng")):
+    if uploaded_pcap.name.lower().endswith((".pcap", ".pcapng")):
         net_data = parse_pcap_bytes(uploaded_pcap.getvalue())
         st.sidebar.success(f"Parsed {uploaded_pcap.name} via Scapy (Cached)!")
     else:
@@ -92,58 +76,42 @@ with st.expander("📂 View Raw Multi-Source Telemetry Logs", expanded=True):
         st.subheader("Parsed PCAP Flows")
         net_input = st.text_area("network_flows", net_data, height=200)
 
+job = engine.prepare(auth_input, sysmon_input, net_input)
+
+with st.expander(f"🔖 Log records with IDs ({len(job.records)})"):
+    st.dataframe(
+        [
+            {"ID": r.record_id, "Malformed": r.malformed, "Original log": r.raw}
+            for r in job.records
+        ],
+        hide_index=True,
+    )
+
 if st.button("🚀 Run Automated Threat Hunt & Triage", type="primary"):
     if not api_key:
         st.error("Please enter your Gemini API Key in the sidebar!")
     else:
         try:
-            # FIX 3: Disable the 60-second silent retry loop so errors show immediately
-            client = genai.Client(
-                api_key=api_key,
-                http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
-            )
-            prompt = f"""
-            You are a Senior SOC Analyst and Detection Engineer.
-            Analyze the following multi-source telemetry bundle. Correlate timestamps, IPs, ports, payloads, and processes across all three logs.
-            Ignore normal background noise. Output a Markdown Incident Response Report with:
-            1. Executive Summary
-            2. Cross-Log Attack Timeline (Markdown Table with Timestamp/Order, Log Source, Event Summary, MITRE ATT&CK ID)
-            3. Indicators of Compromise (IOCs)
-            4. Detection Engineering (Valid YAML Sigma Rule)
-            5. Immediate Containment Commands (Linux iptables & account remediation)
+            client = gemini.make_client(api_key)
+            st.info(f"⚡ Streaming response from {model_name} (about {len(job.prompt) // 4} tokens sent)...")
 
-            <linux_auth_log>{auth_input}</linux_auth_log>
-            <sysmon_telemetry>{sysmon_input}</sysmon_telemetry>
-            <network_pcap_flows>{net_input}</network_pcap_flows>
-            """
-            
-            st.info(f"⚡ Streaming response from {model_name} ({len(prompt) // 4} tokens)...")
-            
-            # Turn off the 15-second thinking pause if Instant Mode is checked
-            gen_config = types.GenerateContentConfig(
-                thinking_config=types.ThinkingConfig(thinking_budget=0)
-            ) if fast_mode else None
-            
             report_box = st.empty()
             full_report = ""
-            
-            for chunk in client.models.generate_content_stream(
-                model=model_name,
-                contents=prompt,
-                config=gen_config
-            ):
-                if chunk.text:
-                    full_report += chunk.text
-                    report_box.markdown(full_report + "▌")
-            
-            report_box.markdown(full_report)
-            st.session_state["last_report"] = full_report
-            st.success("Triage Complete!")
-            
-        except Exception as e:
-            st.error(f"API Notice: {e} (Wait 10 seconds if you hit the Free Tier rate limit!)")
+            for text in engine.run(job, client, model_name, fast_mode):
+                full_report += text
+                report_box.markdown(full_report + "▌")
 
-# Keep the Download button & last report visible even if you click other things!
+            if full_report:
+                report_box.markdown(full_report)
+                st.session_state["last_report"] = full_report
+                st.success("Triage Complete!")
+            else:
+                st.error("The model returned an empty reply. Please try again.")
+
+        except Exception as e:
+            st.error(f"API Notice: {e} (Wait a minute if you hit the Free Tier rate limit!)")
+
+# Keep the last report available when other controls are clicked.
 if "last_report" in st.session_state:
     st.download_button(
         "📥 Download Incident Report (.md)",
