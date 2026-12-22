@@ -15,10 +15,13 @@ A Streamlit web app that correlates three telemetry sources with a Gemini model 
 - Upload your own logs in the sidebar, or use the bundled sample attack scenario (SSH brute force, `linpeas.sh` download, privilege escalation, reverse shell on port 4444).
 - Raw logs are shown and editable before analysis.
 - The report streams live and can be downloaded as Markdown.
-- Instant Mode disables model thinking time for faster output.
+- Every log record gets a stable ID, such as `AUTH-0004`, so findings can be traced to the original log.
+- Instant Mode uses the model's lowest thinking level for faster output.
 - Parsed PCAPs are cached so they are not re-parsed on every click.
 
 ## Setup
+
+Needs Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt
@@ -37,7 +40,9 @@ set GEMINI_API_KEY=your-key
 
 ```bash
 streamlit run app.py          # web GUI (main entry point)
-python triage_engine.py       # simple CLI: analyses sample_logs/ and writes reports/INCIDENT_REPORT.md
+python triage_engine.py       # command line: analyses sample_logs/ and writes reports/INCIDENT_REPORT.md
+python triage_engine.py --auth my.log --sysmon my.json --network my.pcap
+python triage_engine.py --list-records   # show record IDs only; no API key needed
 python test_api.py            # quick check that your API key works
 ```
 
@@ -45,19 +50,34 @@ The API key can also be pasted into the app's sidebar.
 
 ## Files
 
+- `soc_engine/`: the shared engine (log parsing, record IDs, prompt, Gemini calls)
 - `app.py`: Streamlit GUI
-- `triage_engine.py`: minimal script version using the sample logs
+- `triage_engine.py`: command line version; uses the same engine
+- `tests/`: automated tests; no API key needed
+- `docs/THREAT_MODEL.md`: how the tool could be attacked, and the planned controls
 - `generate_sample_logs.py`, `create_sample_pcap.py`: regenerate the sample data in `sample_logs/`
 - `sample_logs/`: demo attack scenario
 
 ## Models
 
-Default: `gemini-3.8-flash`. `gemini-4-argon` is selectable in the sidebar if your key has access.
+Default: `gemini-helium`. `gemini-3.8-flash` and `gemini-3.5-flash-lite` are also selectable. `gemini-4-neon` needs an API project with billing enabled.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## Security status
+
+The current version is the **unhardened baseline**. Log text can break out of its section of the prompt, so treat every report as unverified. The next versions will measure this risk and add defences one layer at a time. See the [threat model](docs/THREAT_MODEL.md).
 
 ## Planned improvements
 
-- CLI flags `--auth`, `--sysmon`, `--pcap`
-- Deterministic line-ID tagging (`[AUTH-00412]`) for evidence citation
+- Prompt injection test set with before-and-after results
+- Input separation, sanitising and rule-based checks
+- Evidence citation using record IDs
 - UTC timestamp normalization of all sources
 - Full 5-tuple flow aggregation and L7 extraction (HTTP, DNS, TLS SNI, JA3)
 - Gemini context caching with token/cost reporting
@@ -66,4 +86,4 @@ Default: `gemini-3.8-flash`. `gemini-4-argon` is selectable in the sidebar if yo
 
 ## Disclaimer
 
-Sample data is synthetic. LLM output can be wrong, so verify findings against the raw logs before acting on them.
+Sample data is synthetic. Do not send real logs through the free Gemini tier: Google may use that content to improve its products. LLM output can be wrong, so verify findings against the raw logs before acting on them.

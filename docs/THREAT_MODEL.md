@@ -1,0 +1,81 @@
+# Threat model
+
+**Version:** 1.0, 23 December 2026
+**Covers:** the baseline engine (prompt version `baseline-1`)
+
+## Summary
+
+The engine asks an AI model to read logs. Attackers can write parts of those logs, for example by choosing an SSH username. They can therefore place text in front of the model without ever opening the app.
+
+The main risk is that this text makes the model hide a real attack or suggest a harmful command, and an analyst believes it.
+
+> **Status:** T1 and T2 are confirmed in code by automated tests. This shows that untrusted text reaches the prompt unprotected. Whether Gemini *obeys* it has not been measured yet.
+
+## Data flow
+
+```mermaid
+flowchart LR
+    A[Attacker] -->|usernames, commands, payloads| L[Log files]
+    L -->|TB1| P[Parse and assign record IDs]
+    P --> B[Build prompt]
+    B -->|TB2| G[Gemini API]
+    G -->|TB3| R[Report in app or file]
+    R -->|TB4| H[Analyst]
+    H -->|runs commands| S[Protected systems]
+```
+
+| Boundary | What crosses it | Why it matters |
+|---|---|---|
+| TB1 | Log content enters the engine | Part of it was written by the attacker |
+| TB2 | Prompt leaves for Google | Instructions and logs share one string; data leaves the computer |
+| TB3 | Model reply returns | It can be wrong or manipulated, so it is untrusted too |
+| TB4 | Report reaches the analyst | People may act on it without checking |
+
+## What needs protecting
+
+- **Correct verdicts:** a real attack must not be reported as harmless.
+- **Safe actions:** suggested commands must not hurt the wrong system or account.
+- **Evidence:** original log records must stay complete and traceable.
+- **Secrets and quota:** the API key, log contents and daily request limit.
+
+## Who might attack
+
+| Attacker | What they can do |
+|---|---|
+| Remote, no account | Choose usernames, network payloads and web request text |
+| On a compromised host | Also choose command lines and file names |
+
+Both can know that an AI reads the logs, and can read this public code. They cannot edit the prompt template or the analyst's computer.
+
+## Threats
+
+| ID | Threat | STRIDE | OWASP LLM 2025 / ATLAS | Baseline status | Planned control |
+|---|---|---|---|---|---|
+| T1 | Log text closes its own tag and poses as instructions | Tampering, Elevation of privilege | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t1`) | Separate system field, escaped JSON records (FR-02, FR-03) |
+| T2 | Commas in a payload add false columns | Tampering | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t2`) | Proper escaping (FR-03) |
+| T3 | Log text persuades the model that an attack is harmless | Tampering, Repudiation | LLM01 / AML.T0051.001 | Not measured | Rules set a minimum severity the model cannot lower (FR-06, FR-07) |
+| T4 | Report suggests an unsafe or incomplete command | Tampering, Denial of service | LLM05, LLM09 | **Seen without any attack** (see below) | Commands from fixed templates with checked values (FR-08) |
+| T5 | Report contains injected links or images | Spoofing, Information disclosure | LLM05 | Possible; not tested | Show output as plain, checked fields (FR-11) |
+| T6 | Report cites evidence that does not exist | Spoofing | LLM09 | Possible; not measured | Check record IDs and IOCs against the input (FR-04, FR-05) |
+| T7 | Very large logs use up quota or money | Denial of service | LLM10 / AML.T0034 | Possible: no size limit | Input limit before the API call (NFR-03) |
+| T8 | Private log data is sent to Google | Information disclosure | LLM02 | By design | Synthetic logs only; warning in the app (NFR-01) |
+| T9 | API key leaks through code or screenshots | Information disclosure | - | Key is read from the environment or a hidden field | `.gitignore`, never save the key (NFR-02) |
+
+Requirement numbers (FR, NFR) refer to the project requirement document.
+
+## Finding from normal use
+
+On 23 December 2026 the baseline ran twice on the bundled sample logs with `gemini-helium` in Instant Mode. The logs contained no injected text. The reports are saved in [`evidence/`](evidence/).
+
+- **Incomplete containment, both runs.** The reverse shell runs as `root` (`SYS-0004`), but the report only ends processes owned by `svc_backup`. The attacker's root shell could stay open.
+- **Weak firewall advice, both runs.** Rules are added with `iptables -A`, at the end of the list, so an earlier allow rule could still let the traffic through.
+- **Instructions not followed, both runs.** The prompt asks for MITRE ATT&CK IDs. The reports gave tactic names only.
+- **Different answers.** The two reports mapped events to different tactics and wrote different Sigma rules.
+
+Two runs are too few to calculate a rate. They do show why model output needs checking even when nobody is attacking.
+
+## Limits of this document
+
+- It covers a tool run by one person on their own computer. A shared or public deployment would need login, per-user limits and a new review.
+- It does not cover weaknesses inside Gemini, Streamlit or Scapy. Parsing a hostile packet capture with Scapy is an accepted risk for now.
+- Prompt injection can be reduced but not fully removed, so the analyst must still check the original records.
