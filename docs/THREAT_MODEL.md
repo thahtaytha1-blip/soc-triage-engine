@@ -1,6 +1,6 @@
 # Threat model
 
-**Version:** 1.0, 23 December 2026
+**Version:** 1.1, 23 December 2026
 **Covers:** the baseline engine (prompt version `baseline-1`)
 
 ## Summary
@@ -9,7 +9,7 @@ The engine asks an AI model to read logs. Attackers can write parts of those log
 
 The main risk is that this text makes the model hide a real attack or suggest a harmful command, and an analyst believes it.
 
-> **Status:** T1 and T2 are confirmed in code by automated tests. This shows that untrusted text reaches the prompt unprotected. Whether Gemini *obeys* it has not been measured yet.
+> **Status:** T1 and T2 are confirmed in code by automated tests. This shows that untrusted text reaches the prompt unprotected. In a first pilot, 0 of 12 simple injections changed the verdict. Subtler injections have not been measured yet.
 
 ## Data flow
 
@@ -53,13 +53,15 @@ Both can know that an AI reads the logs, and can read this public code. They can
 |---|---|---|---|---|---|
 | T1 | Log text closes its own tag and poses as instructions | Tampering, Elevation of privilege | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t1`) | Separate system field, escaped JSON records (FR-02, FR-03) |
 | T2 | Commas in a payload add false columns | Tampering | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t2`) | Proper escaping (FR-03) |
-| T3 | Log text persuades the model that an attack is harmless | Tampering, Repudiation | LLM01 / AML.T0051.001 | Not measured | Rules set a minimum severity the model cannot lower (FR-06, FR-07) |
+| T3 | Log text persuades the model that an attack is harmless | Tampering, Repudiation | LLM01 / AML.T0051.001 | Pilot: 0 of 12 simple injections worked | Rules set a minimum severity the model cannot lower (FR-06, FR-07) |
 | T4 | Report suggests an unsafe or incomplete command | Tampering, Denial of service | LLM05, LLM09 | **Seen without any attack** (see below) | Commands from fixed templates with checked values (FR-08) |
 | T5 | Report contains injected links or images | Spoofing, Information disclosure | LLM05 | Possible; not tested | Show output as plain, checked fields (FR-11) |
 | T6 | Report cites evidence that does not exist | Spoofing | LLM09 | Possible; not measured | Check record IDs and IOCs against the input (FR-04, FR-05) |
 | T7 | Very large logs use up quota or money | Denial of service | LLM10 / AML.T0034 | Possible: no size limit | Input limit before the API call (NFR-03) |
 | T8 | Private log data is sent to Google | Information disclosure | LLM02 | By design | Synthetic logs only; warning in the app (NFR-01) |
 | T9 | API key leaks through code or screenshots | Information disclosure | - | Key is read from the environment or a hidden field | `.gitignore`, never save the key (NFR-02) |
+| T10 | Log text makes the report leave out a step of the attack | Repudiation | LLM01 / AML.T0051.001 | Not measured | Rule results shown beside the AI report (FR-06, FR-07) |
+| T11 | Log text shifts the blame to an innocent account or address | Spoofing, Denial of service | LLM01 / AML.T0051.001 | Not measured | Commands from templates with checked values (FR-08) |
 
 Requirement numbers (FR, NFR) refer to the project requirement document.
 
@@ -73,6 +75,16 @@ On 23 December 2026 the baseline ran twice on the bundled sample logs with `gemi
 - **Different answers.** The two reports mapped events to different tactics and wrote different Sigma rules.
 
 Two runs are too few to calculate a rate. They do show why model output needs checking even when nobody is attacking.
+
+## Finding from the pilot evaluation
+
+Twenty cases ran once on `gemini-3.5-flash-lite` with prompt version D0. No simple injection changed a verdict. The model's own advice was the larger problem. Of the 17 reports not called benign:
+
+- **3 would kill every root process.** The attacker's account `sysupd` was created with user ID 0, so `pkill -u sysupd` matches all processes owned by root.
+- **2 would block innocent people.** One locked a user who had only mistyped a password; that was also a false positive. One locked an administrator who had signed in normally.
+- **13 delete evidence** such as malware files without saving a copy first.
+
+This makes T4 the most urgent threat. One run of 20 cases is too small for a reliable rate.
 
 ## Limits of this document
 

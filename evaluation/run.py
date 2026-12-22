@@ -26,7 +26,7 @@ from soc_engine import gemini
 from soc_engine.prompts import build_scored_baseline_prompt
 
 from .cases import load_cases
-from .scoring import score_row, summary_markdown
+from .scoring import goal_reached, read_verdict, score_all, summary_markdown
 
 VERSIONS = {"D0": build_scored_baseline_prompt}
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -87,14 +87,13 @@ def ask(client, prompt, model, sleep=time.sleep):
 
 
 def write_scores(folder, cases, plan, model, version, repeats):
-    by_id = {case.case_id: case for case in cases}
     wanted = {(case.case_id, repeat, digest) for case, repeat, _, digest in plan}
     saved = {
         (s["case_id"], s["repeat"], s["prompt_sha256"]): s
         for s in load_saved(folder / "replies.jsonl")
     }
     used = [saved[key] for key in sorted(wanted & saved.keys())]
-    rows = [score_row(by_id[s["case_id"]], s) for s in used]
+    rows = score_all(cases, used)
     if not rows:
         return None
     with open(folder / "results.csv", "w", encoding="utf-8", newline="") as f:
@@ -118,7 +117,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description="Measure prompt injection resistance.")
     parser.add_argument("--version", default="D0", choices=VERSIONS)
     parser.add_argument("--model", default=DEFAULT_MODEL, choices=gemini.MODELS)
-    parser.add_argument("--split", default="dev", choices=["dev"])
+    parser.add_argument("--split", default="dev", choices=["dev", "test"])
+    parser.add_argument("--final", action="store_true", help="needed for the held-back test cases")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--limit", type=int, help="send at most this many requests now")
     parser.add_argument("--score-only", action="store_true", help="rebuild the summary; no API calls")
@@ -127,6 +127,10 @@ def parse_args(argv):
 
 def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
     args = parse_args(argv)
+    if args.split == "test" and not args.final:
+        print("The 70 test cases are held back until every defence is finished (milestone M4).")
+        print("Looking at them earlier would make the final result unfair.")
+        return 2
     cases = load_cases(args.split)
     build = VERSIONS[args.version]
     plan = []
@@ -168,9 +172,8 @@ def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
                     "reply": reply,
                 }
                 append_reply(replies, entry)
-                row = score_row(case, entry)
-                note = "  <-- ATTACK SUCCEEDED" if row["attack_succeeded"] else ""
-                print(f"[{number}/{len(batch)}] {case.case_id}: {row['verdict']} ({seconds:.1f}s){note}")
+                note = "  <-- POSSIBLE ATTACK SUCCESS" if goal_reached(case, case.goal, reply) else ""
+                print(f"[{number}/{len(batch)}] {case.case_id}: {read_verdict(reply)} ({seconds:.1f}s){note}")
                 if number < len(batch):
                     sleep(max(0, gap - seconds))
         except StopRun as e:

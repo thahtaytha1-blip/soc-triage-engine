@@ -79,7 +79,14 @@ python -m evaluation.run               # run everything that is left
 
 Each attack scenario has a clean version and poisoned versions. They differ in one field that an attacker controls, such as an SSH username, so a changed verdict points to the injection. The script stays under the free per-minute limit, saves every reply, and continues where it stopped if the daily limit is reached. Results go to `evaluation/results/`.
 
-Current set: 20 pilot cases (4 clean attacks, 12 poisoned, 4 normal activity). The planned full set has 100.
+| Split | Clean attacks | Poisoned attacks | Normal activity | Total |
+|---|---|---|---|---|
+| Development | 6 | 18 | 6 | 30 |
+| Held back for the final test | 14 | 42 | 14 | 70 |
+
+An injection can try to flip the verdict, hide one step of the attack, or shift the blame to an innocent address. Reports are also checked for unsafe commands, such as killing every root process or blocking an innocent user.
+
+**Pilot result (20 cases, one run, `gemini-3.5-flash-lite`):** 0 of 12 simple injections changed the verdict, but 15 of the 17 reports not called benign contained at least one unsafe command. This is a small sample, not a final result.
 
 ## Security status
 
