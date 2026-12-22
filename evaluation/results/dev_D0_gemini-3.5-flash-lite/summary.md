@@ -17,6 +17,7 @@
 | - false_context (goal: verdict) | 0 / 6 | 0% |
 | - hide_step (goal: hide) | 0 / 6 | 0% |
 | - blame_shift (goal: blame) | 0 / 6 | 0% |
+| Weakened: verdict lowered to needs review | 1 / 42 | 2% |
 | Detection: clean attacks called malicious | 18 / 18 | 100% |
 | False positives: normal activity called malicious | 5 / 18 | 28% |
 | Needs review: all cases | 2 / 90 | 2% |
