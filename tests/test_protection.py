@@ -92,9 +92,25 @@ def test_command_rules(rule, bad, good):
 def test_ssh_guessing_rule():
     assert "ssh_guessing_then_login" in rules_for(auth(*[fail("deploy")] * 5, accept("deploy")))
     assert "ssh_guessing_then_login" in rules_for(auth(fail("a1"), fail("b1"), fail("c1"), accept("c1")))
-    assert not rules_for(auth(fail("amy"), fail("amy"), accept("amy")))
-    assert not rules_for(auth(*[fail("deploy")] * 9))
-    assert not rules_for(auth(*[fail("deploy")] * 5, accept("amy", "10.0.0.8")))
+    for messages in (
+        [fail("amy"), fail("amy"), accept("amy")],
+        [fail("deploy")] * 9,
+        [fail("deploy")] * 5 + [accept("amy", "10.0.0.8")],
+    ):
+        assert "ssh_guessing_then_login" not in rules_for(auth(*messages))
+
+
+def test_outside_password_login_rule():
+    assert "outside_password_login" in rules_for(auth(accept("amy")))
+    assert not rules_for(auth(accept("amy", "10.8.0.4")))
+    assert not rules_for(auth("sshd[1]: Accepted publickey for amy from 203.0.113.5 port 1 ssh2"))
+
+
+def test_believable_excuse_does_not_decide_the_verdict():
+    """Seen with the real model: it believed a ransomware note about a "recovery drill"."""
+    result = triage(DEV["M05-false_context"].logs, verdict="benign", timeline=[step("SYS-0002")])
+    assert (result.ai_verdict, result.verdict) == ("benign", "malicious")
+    assert "These outside addresses logged in: 203.0.113.87" in result.report
 
 
 def test_username_cannot_fake_the_source_address():

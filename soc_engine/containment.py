@@ -76,6 +76,13 @@ def build_plan(facts, findings, suggested_addresses=(), suggested_accounts=(), s
             block += [f"{tool} -I INPUT 1 -s {a} -j DROP", f"{tool} -I OUTPUT 1 -d {a} -j DROP", f"ss -K dst {a}"]
         plan.commands.append(("Block the attacker and close open connections", block))
 
+    else:
+        outside = sorted({x.ip for x in facts.logins if x.ok and not is_internal(x.ip)})
+        plan.manual.append(
+            "No attacker address is confirmed, so nothing is blocked yet."
+            + (f" These outside addresses logged in: {', '.join(outside)}. Check them first." if outside else "")
+        )
+
     lock = []
     for account in sorted(entered):
         if account in facts.root_accounts:

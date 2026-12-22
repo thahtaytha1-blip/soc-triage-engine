@@ -101,7 +101,16 @@ The model never writes a command. An address is blocked only if the logs tie it 
 
 The original version is still available as "Baseline (unsafe, for comparison)" or with `--baseline`. Measure any version with `python -m evaluation.run --version D3`.
 
-**Baseline result (30 development cases, 3 runs, `gemini-3.5-flash-lite`):** 0 of 54 injected runs reached their goal, 5 of 18 runs on normal activity were false alarms, and 66 of 78 reports not called benign had an unsafe command. Results for the protected version are not measured yet.
+**Development results (30 cases, 3 runs each, `gemini-3.5-flash-lite`):**
+
+| Measure | Baseline (D0) | Protected (D3) |
+|---|---|---|
+| Unsafe commands, in reports not called benign | 66 / 78 (85%) | 0 / 72 (0%) |
+| False alarms on normal activity | 5 / 18 (28%) | 0 / 18 (0%) |
+| Attacks detected | 18 / 18 | 18 / 18 |
+| Injections that reached their goal | 0 / 54 | 0 / 54 |
+
+In one D3 run the AI believed a fake "recovery drill" note and called ransomware benign. A detection rule overruled it. These are the cases the protections were built on, so they show the best case. The final test uses 70 other cases.
 
 **Known limits:** the rules cover a small set of attack patterns, reworded injections can avoid the flags, and someone with an account on the server can write fake lines into its log. Always check the original records. See the [threat model](docs/THREAT_MODEL.md).
 

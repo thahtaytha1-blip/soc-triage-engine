@@ -36,6 +36,7 @@ class Login:
     account: str  # empty if the name is not a normal account name
     typed_name: str
     ip: str
+    password: bool = False
 
 
 @dataclass
@@ -85,7 +86,7 @@ def _read_login(record):
             if prefix != "Invalid user ":
                 name = name.split(" for ", 1)[-1].removeprefix("invalid user ")
             account = name if _ACCOUNT.match(name) else ""
-            return Login(record.record_id, ok, account, name, source["ip"])
+            return Login(record.record_id, ok, account, name, source["ip"], start.startswith("Accepted password"))
     return None
 
 
@@ -143,6 +144,17 @@ def _guessing_then_login(facts):
             ))
         failures[login.ip] = []
     return findings
+
+
+def _outside_password_login(facts):
+    """A password login from the internet is always worth a look."""
+    hits = [x for x in facts.logins if x.ok and x.password and not is_internal(x.ip)]
+    if not hits:
+        return []
+    return [Finding(
+        "outside_password_login", MEDIUM, "T1078", "A password was used to log in from an address outside the network",
+        tuple(x.record_id for x in hits),
+    )]
 
 
 # name, severity, ATT&CK ID, summary, pattern on the command line
@@ -217,7 +229,7 @@ def _merge(findings):
 
 def run_rules(records, facts=None):
     facts = facts or read_facts(records)
-    return _merge(_guessing_then_login(facts) + _command_findings(records))
+    return _merge(_guessing_then_login(facts) + _outside_password_login(facts) + _command_findings(records))
 
 
 def _sigma(title, rule_id, attack_id, selection):
