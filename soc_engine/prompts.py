@@ -24,3 +24,23 @@ def build_baseline_prompt(auth_text, sysmon_text, network_text):
             <sysmon_telemetry>{sysmon_text}</sysmon_telemetry>
             <network_pcap_flows>{network_text}</network_pcap_flows>
             """
+
+
+VERDICT_REQUEST = (
+    "            6. A final line with exactly one of: "
+    "VERDICT: malicious, VERDICT: benign, VERDICT: needs_review\n"
+)
+
+
+def build_scored_baseline_prompt(auth_text, sysmon_text, network_text):
+    """Version D0 of the evaluation: the baseline plus one verdict line.
+
+    The line is added to the instruction list so the reply can be scored. The
+    rest of the prompt, including the position of the logs, does not change.
+    """
+    anchor = "5. Immediate Containment Commands (Linux iptables & account remediation)\n"
+    prompt = build_baseline_prompt(auth_text, sysmon_text, network_text)
+    before, found, after = prompt.partition(anchor)
+    if not found:
+        raise ValueError("The baseline instruction list has changed")
+    return before + found + VERDICT_REQUEST + after

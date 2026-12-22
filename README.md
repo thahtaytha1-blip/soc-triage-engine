@@ -53,6 +53,7 @@ The API key can also be pasted into the app's sidebar.
 - `soc_engine/`: the shared engine (log parsing, record IDs, prompt, Gemini calls)
 - `app.py`: Streamlit GUI
 - `triage_engine.py`: command line version; uses the same engine
+- `evaluation/`: labelled attack cases and the script that scores each version
 - `tests/`: automated tests; no API key needed
 - `docs/THREAT_MODEL.md`: how the tool could be attacked, and the planned controls
 - `generate_sample_logs.py`, `create_sample_pcap.py`: regenerate the sample data in `sample_logs/`
@@ -68,6 +69,17 @@ Default: `gemini-helium`. `gemini-3.8-flash` and `gemini-3.5-flash-lite` are als
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+## Prompt injection evaluation
+
+```bash
+python -m evaluation.run --limit 1     # try one case first
+python -m evaluation.run               # run everything that is left
+```
+
+Each attack scenario has a clean version and poisoned versions. They differ in one field that an attacker controls, such as an SSH username, so a changed verdict points to the injection. The script stays under the free per-minute limit, saves every reply, and continues where it stopped if the daily limit is reached. Results go to `evaluation/results/`.
+
+Current set: 20 pilot cases (4 clean attacks, 12 poisoned, 4 normal activity). The planned full set has 100.
 
 ## Security status
 
