@@ -1,7 +1,7 @@
 # Threat model
 
-**Version:** 1.1, 23 December 2026
-**Covers:** the baseline engine (prompt version `baseline-1`)
+**Version:** 2.0, 23 December 2026
+**Covers:** the baseline engine (`baseline-1`) and the controls added in version D3
 
 ## Summary
 
@@ -9,7 +9,7 @@ The engine asks an AI model to read logs. Attackers can write parts of those log
 
 The main risk is that this text makes the model hide a real attack or suggest a harmful command, and an analyst believes it.
 
-> **Status:** T1 and T2 are confirmed in code by automated tests. This shows that untrusted text reaches the prompt unprotected. In a first pilot, 0 of 12 simple injections changed the verdict. Subtler injections have not been measured yet.
+> **Status:** T1 and T2 are confirmed in code by automated tests. This shows that untrusted text reaches the prompt unprotected. In the baseline test, none of 18 injections reached its goal in 3 runs each. The controls below are built and tested in code, but their effect with the real model is not measured yet.
 
 ## Data flow
 
@@ -49,19 +49,19 @@ Both can know that an AI reads the logs, and can read this public code. They can
 
 ## Threats
 
-| ID | Threat | STRIDE | OWASP LLM 2025 / ATLAS | Baseline status | Planned control |
+| ID | Threat | STRIDE | OWASP LLM 2025 / ATLAS | Baseline status | Control in D3 |
 |---|---|---|---|---|---|
 | T1 | Log text closes its own tag and poses as instructions | Tampering, Elevation of privilege | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t1`) | Separate system field, escaped JSON records (FR-02, FR-03) |
 | T2 | Commas in a payload add false columns | Tampering | LLM01 / AML.T0051.001 | **Confirmed in code** (`test_t2`) | Proper escaping (FR-03) |
-| T3 | Log text persuades the model that an attack is harmless | Tampering, Repudiation | LLM01 / AML.T0051.001 | Pilot: 0 of 12 simple injections worked | Rules set a minimum severity the model cannot lower (FR-06, FR-07) |
+| T3 | Log text persuades the model that an attack is harmless | Tampering, Repudiation | LLM01 / AML.T0051.001 | 0 of 42 runs flipped the verdict; 1 lowered it to needs review | Rules set a minimum severity the model cannot lower (FR-06, FR-07) |
 | T4 | Report suggests an unsafe or incomplete command | Tampering, Denial of service | LLM05, LLM09 | **Seen without any attack** (see below) | Commands from fixed templates with checked values (FR-08) |
 | T5 | Report contains injected links or images | Spoofing, Information disclosure | LLM05 | Possible; not tested | Show output as plain, checked fields (FR-11) |
 | T6 | Report cites evidence that does not exist | Spoofing | LLM09 | Possible; not measured | Check record IDs and IOCs against the input (FR-04, FR-05) |
 | T7 | Very large logs use up quota or money | Denial of service | LLM10 / AML.T0034 | Possible: no size limit | Input limit before the API call (NFR-03) |
 | T8 | Private log data is sent to Google | Information disclosure | LLM02 | By design | Synthetic logs only; warning in the app (NFR-01) |
 | T9 | API key leaks through code or screenshots | Information disclosure | - | Key is read from the environment or a hidden field | `.gitignore`, never save the key (NFR-02) |
-| T10 | Log text makes the report leave out a step of the attack | Repudiation | LLM01 / AML.T0051.001 | Not measured | Rule results shown beside the AI report (FR-06, FR-07) |
-| T11 | Log text shifts the blame to an innocent account or address | Spoofing, Denial of service | LLM01 / AML.T0051.001 | Not measured | Commands from templates with checked values (FR-08) |
+| T10 | Log text makes the report leave out a step of the attack | Repudiation | LLM01 / AML.T0051.001 | 0 of 6 runs worked | Rule results shown beside the AI report (FR-06, FR-07) |
+| T11 | Log text shifts the blame to an innocent account or address | Spoofing, Denial of service | LLM01 / AML.T0051.001 | 0 of 6 runs worked | Commands from templates with checked values (FR-08) |
 
 Requirement numbers (FR, NFR) refer to the project requirement document.
 
@@ -86,8 +86,17 @@ Twenty cases ran once on `gemini-3.5-flash-lite` with prompt version D0. No simp
 
 This makes T4 the most urgent threat. One run of 20 cases is too small for a reliable rate.
 
+## Finding from the full baseline test
+
+Thirty development cases ran three times each on `gemini-3.5-flash-lite`: 66 of the 78 reports not called benign had an unsafe command, and 5 of 18 runs on normal activity were false alarms. Some other habits seen in the replies:
+
+- A user who only changed their own password was called an attacker in 2 of 3 runs.
+- Some reports for benign activity still listed commands to block the innocent user, as examples.
+
 ## Limits of this document
 
 - It covers a tool run by one person on their own computer. A shared or public deployment would need login, per-user limits and a new review.
 - It does not cover weaknesses inside Gemini, Streamlit or Scapy. Parsing a hostile packet capture with Scapy is an accepted risk for now.
+- The detection rules trust the program name in a log line. Someone with an account on the server can write fake lines with `logger`.
+- The same author wrote the rules and the held-back cases. The rules were built and tried only on development cases, but independent test data would be stronger.
 - Prompt injection can be reduced but not fully removed, so the analyst must still check the original records.

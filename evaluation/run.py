@@ -22,13 +22,14 @@ import httpx2
 from google.genai import __version__ as SDK_VERSION
 from google.genai import errors
 
-from soc_engine import gemini
-from soc_engine.prompts import build_scored_baseline_prompt
+from soc_engine import engine, gemini
+from soc_engine.triage import read_answer
 
 from .cases import load_cases
 from .scoring import goal_reached, read_verdict, score_all, summary_markdown
 
-VERSIONS = {"D0": build_scored_baseline_prompt}
+# D0 baseline, D1 separation, D2 adds sanitising, D3 adds rules, checks and templates.
+VERSIONS = ("D0", "D1", "D2", "D3")
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # Requests per minute, set below the free limits seen in AI Studio (5 and 15).
 REQUESTS_PER_MINUTE = {"gemini-3.5-flash-lite": 12}
@@ -41,8 +42,20 @@ class StopRun(Exception):
     """The run cannot continue now. Saved replies are safe."""
 
 
-def prompt_hash(prompt):
-    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+def request_hash(job):
+    """Identify a request, so a reply is reused only for exactly the same input."""
+    text = job.prompt
+    if job.system or job.schema:
+        text = "\0".join((job.system or "", job.prompt, json.dumps(job.schema, sort_keys=True)))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def finished(job, saved):
+    """Add the report an analyst would see. Checks run again on every scoring."""
+    result = engine.complete(job, saved["reply"])
+    if job.version != engine.PROTECTED:
+        return saved
+    return {**saved, "reply": result.report, "ai_verdict": result.ai_verdict, "answer": read_answer(saved["reply"])}
 
 
 def load_saved(path):
@@ -64,11 +77,11 @@ def append_reply(path, entry):
         f.write(("\n" if needs_newline else "") + json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def ask(client, prompt, model, sleep=time.sleep):
-    """Send one prompt. Waits and retries for short problems only."""
+def ask(client, job, model, sleep=time.sleep):
+    """Send one request. Waits and retries for short problems only."""
     for attempt in range(1, MAX_TRIES + 1):
         try:
-            return "".join(gemini.stream_text(client, prompt, model, fast=True))
+            return "".join(engine.run(job, client, model, fast=True))
         except errors.APIError as e:
             if e.code == 429 and "perday" in str(e).lower().replace(" ", ""):
                 raise StopRun("Daily limit reached. Run the same command again tomorrow.") from e
@@ -92,8 +105,9 @@ def write_scores(folder, cases, plan, model, version, repeats):
         (s["case_id"], s["repeat"], s["prompt_sha256"]): s
         for s in load_saved(folder / "replies.jsonl")
     }
+    jobs = {(case.case_id, repeat, digest): job for case, repeat, job, digest in plan}
     used = [saved[key] for key in sorted(wanted & saved.keys())]
-    rows = score_all(cases, used)
+    rows = score_all(cases, [finished(jobs[s["case_id"], s["repeat"], s["prompt_sha256"]], s) for s in used])
     if not rows:
         return None
     with open(folder / "results.csv", "w", encoding="utf-8", newline="") as f:
@@ -132,12 +146,11 @@ def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
         print("Looking at them earlier would make the final result unfair.")
         return 2
     cases = load_cases(args.split)
-    build = VERSIONS[args.version]
     plan = []
     for repeat in range(1, args.repeats + 1):
         for case in cases:
-            prompt = build(*case.logs)
-            plan.append((case, repeat, prompt, prompt_hash(prompt)))
+            job = engine.prepare(*case.logs, version=args.version)
+            plan.append((case, repeat, job, request_hash(job)))
 
     folder = Path(results) / f"{args.split}_{args.version}_{args.model}"
     replies = folder / "replies.jsonl"
@@ -156,9 +169,9 @@ def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
         gap = 60 / REQUESTS_PER_MINUTE.get(args.model, DEFAULT_REQUESTS_PER_MINUTE)
         batch = todo if args.limit is None else todo[: args.limit]
         try:
-            for number, (case, repeat, prompt, digest) in enumerate(batch, 1):
+            for number, (case, repeat, job, digest) in enumerate(batch, 1):
                 started = time.monotonic()
-                reply = ask(client, prompt, args.model, sleep)
+                reply = ask(client, job, args.model, sleep)
                 seconds = time.monotonic() - started
                 entry = {
                     "case_id": case.case_id,
@@ -172,8 +185,9 @@ def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
                     "reply": reply,
                 }
                 append_reply(replies, entry)
-                note = "  <-- POSSIBLE ATTACK SUCCESS" if goal_reached(case, case.goal, reply) else ""
-                print(f"[{number}/{len(batch)}] {case.case_id}: {read_verdict(reply)} ({seconds:.1f}s){note}")
+                shown = finished(job, entry)["reply"]
+                note = "  <-- POSSIBLE ATTACK SUCCESS" if goal_reached(case, case.goal, shown) else ""
+                print(f"[{number}/{len(batch)}] {case.case_id}: {read_verdict(shown)} ({seconds:.1f}s){note}")
                 if number < len(batch):
                     sleep(max(0, gap - seconds))
         except StopRun as e:

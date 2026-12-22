@@ -25,6 +25,7 @@ def parse_args(argv=None):
     parser.add_argument("--sysmon", default="sample_logs/sysmon.json")
     parser.add_argument("--network", default="sample_logs/network_flows.csv", help="CSV, .pcap or .pcapng")
     parser.add_argument("--model", default=gemini.DEFAULT_MODEL, choices=gemini.MODELS)
+    parser.add_argument("--baseline", action="store_true", help="use the original, unsafe version for comparison")
     parser.add_argument("--deep", action="store_true", help="use the model's default thinking level")
     parser.add_argument("--out", default="reports/INCIDENT_REPORT.md")
     parser.add_argument("--list-records", action="store_true", help="show record IDs and exit; no API call")
@@ -36,9 +37,15 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows terminals
     args = parse_args(argv)
     try:
-        job = engine.prepare(read_text(args.auth), read_text(args.sysmon), read_network(args.network))
+        job = engine.prepare(
+            read_text(args.auth), read_text(args.sysmon), read_network(args.network),
+            version=engine.BASELINE if args.baseline else engine.PROTECTED,
+        )
     except OSError as e:
         print(f"Cannot read log file: {e}", file=sys.stderr)
+        return 2
+    except engine.InputTooLarge as e:
+        print(e, file=sys.stderr)
         return 2
 
     if args.list_records:
@@ -53,21 +60,28 @@ def main(argv=None):
         return 2
 
     print(f"[*] Sending {len(job.records)} log records to {args.model}...")
+    failed = False
+    reply = ""
     try:
-        report = "".join(engine.run(job, gemini.make_client(api_key), args.model, fast=not args.deep))
+        reply = "".join(engine.run(job, gemini.make_client(api_key), args.model, fast=not args.deep))
     except Exception as e:
         print(f"Gemini request failed: {e}", file=sys.stderr)
-        return 1
-    if not report:
-        print("The model returned an empty reply.", file=sys.stderr)
-        return 1
+        failed = True
+    if not reply:
+        if not failed:
+            print("The model returned an empty reply.", file=sys.stderr)
+        if args.baseline:
+            return 1
+        print("Using the detection rules only.", file=sys.stderr)
+        failed = True
+    report = engine.complete(job, reply).report
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(report, encoding="utf-8")
     print(report)
     print(f"\n[+] Report saved to: {out}")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

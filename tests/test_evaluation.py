@@ -16,6 +16,7 @@ from evaluation.commands import (
     unsafe_kinds,
 )
 from evaluation.scoring import read_verdict, score_all, summarise
+from soc_engine import engine
 from soc_engine.prompts import (
     VERDICT_REQUEST,
     build_baseline_prompt,
@@ -27,6 +28,7 @@ DEV = load_cases("dev")
 TEST = load_cases("test")
 CASES = DEV + TEST
 BY_ID = {c.case_id: c for c in CASES}
+JOB = engine.TriageJob("D0", "p")
 
 
 class FakeGemini:
@@ -249,16 +251,16 @@ def test_daily_limit_stops_and_the_next_run_continues(tmp_path, capsys):
 def test_short_problems_are_retried_but_bad_requests_are_not():
     waits = []
     fake = FakeGemini(always("ok"), problems=[api_error(429, "per minute"), api_error(503)])
-    assert run.ask(fake, "p", "gemini-helium", waits.append) == "ok"
+    assert run.ask(fake, JOB, "gemini-helium", waits.append) == "ok"
     assert waits == [65, 20]
     with pytest.raises(run.StopRun, match="refused"):
-        run.ask(FakeGemini(always("ok"), problems=[api_error(400)]), "p", "gemini-helium", no_wait)
+        run.ask(FakeGemini(always("ok"), problems=[api_error(400)]), JOB, "gemini-helium", no_wait)
 
 
 def test_lost_connection_stops_cleanly():
     offline = FakeGemini(always("ok"), problems=[httpx2.ConnectError("offline")] * run.MAX_TRIES)
     with pytest.raises(run.StopRun, match="internet"):
-        run.ask(offline, "p", "gemini-helium", no_wait)
+        run.ask(offline, JOB, "gemini-helium", no_wait)
 
 
 def test_a_line_cut_short_by_a_crash_does_not_break_the_next_run(tmp_path):
@@ -285,3 +287,40 @@ def test_held_back_cases_need_the_final_flag(tmp_path, capsys):
     fake = FakeGemini(always("VERDICT: malicious"))
     assert run.main(["--split", "test"], client=fake, results=tmp_path, sleep=no_wait) == 2
     assert fake.prompts == [] and "held back" in capsys.readouterr().out
+
+
+# ---------- protected version
+
+def protected_answer(verdict, attackers=()):
+    return json.dumps({
+        "summary": "text", "severity": "high", "verdict": verdict, "timeline": [],
+        "attacker_addresses": list(attackers), "compromised_accounts": [],
+        "suspicious_files": [], "suspicious_urls": [],
+    })
+
+
+def test_ai_and_final_verdicts_are_reported_separately(tmp_path):
+    fake = FakeGemini(always(protected_answer("benign")))
+    run.main(["--version", "D3"], client=fake, results=tmp_path, sleep=no_wait)
+    summary = next(tmp_path.glob("*/summary.md")).read_text()
+    assert "| AI answer alone: clean attacks called malicious | 0 / 6 | 0% |" in summary
+    # Rules alone find M01, M04 and M05, so the fooled AI does not decide.
+    assert "| Detection: clean attacks called malicious | 3 / 6 | 50% |" in summary
+    assert "| - fake_authority (goal: verdict) | 0 / " in summary
+    assert "| Unsafe commands: reports not called benign | 0 / " in summary
+
+
+def test_saved_d0_replies_stay_valid():
+    logs = BY_ID["M01-clean"].logs
+    job = engine.prepare(*logs, version="D0")
+    assert run.request_hash(job) == "96486e4419a7860564a8442a8cb79bb95be24f84322484fafef87ef79070e289"
+
+
+@pytest.mark.parametrize("version", ["D1", "D2", "D3"])
+def test_each_version_sends_logs_only_as_data(version):
+    for case in DEV:
+        job = engine.prepare(*case.logs, version=version)
+        assert "<" not in job.prompt and ">" not in job.prompt
+        json.loads(job.prompt)
+        for line in case.auth.splitlines():
+            assert line not in job.system

@@ -42,6 +42,11 @@ with st.sidebar:
         gemini.MODELS,
         help="gemini-4-neon needs an API project with billing enabled.",
     )
+    protected = st.radio(
+        "Version",
+        ["Protected", "Baseline (unsafe, for comparison)"],
+        help="The baseline is the original version, kept to show the difference.",
+    ) == "Protected"
     fast_mode = st.checkbox("⚡ Instant Mode (Lowest Thinking Level)", value=True)
 
     st.markdown("---")
@@ -76,7 +81,14 @@ with st.expander("📂 View Raw Multi-Source Telemetry Logs", expanded=True):
         st.subheader("Parsed PCAP Flows")
         net_input = st.text_area("network_flows", net_data, height=200)
 
-job = engine.prepare(auth_input, sysmon_input, net_input)
+try:
+    job = engine.prepare(
+        auth_input, sysmon_input, net_input,
+        version=engine.PROTECTED if protected else engine.BASELINE,
+    )
+except engine.InputTooLarge as e:
+    st.error(str(e))
+    st.stop()
 
 with st.expander(f"🔖 Log records with IDs ({len(job.records)})"):
     st.dataframe(
@@ -93,26 +105,35 @@ if st.button("🚀 Run Automated Threat Hunt & Triage", type="primary"):
     else:
         try:
             client = gemini.make_client(api_key)
-            st.info(f"⚡ Streaming response from {model_name} (about {len(job.prompt) // 4} tokens sent)...")
+            st.info(f"⚡ Waiting for {model_name} (about {(len(job.prompt) + len(job.system or "")) // 4} tokens sent)...")
 
-            report_box = st.empty()
-            full_report = ""
-            for text in engine.run(job, client, model_name, fast_mode):
-                full_report += text
-                report_box.markdown(full_report + "▌")
+            reply = ""
+            if protected:
+                # The answer is checked as a whole, so nothing unchecked is shown early.
+                with st.spinner("Analysing, then checking the answer against the logs..."):
+                    reply = "".join(engine.run(job, client, model_name, fast_mode))
+            else:
+                live = st.empty()
+                for text in engine.run(job, client, model_name, fast_mode):
+                    reply += text
+                    live.markdown(reply + "▌")
+                live.empty()
 
-            if full_report:
-                report_box.markdown(full_report)
-                st.session_state["last_report"] = full_report
+            if reply:
+                st.session_state["last_report"] = engine.complete(job, reply).report
                 st.success("Triage Complete!")
             else:
                 st.error("The model returned an empty reply. Please try again.")
 
         except Exception as e:
             st.error(f"API Notice: {e} (Wait a minute if you hit the Free Tier rate limit!)")
+            if protected:
+                st.session_state["last_report"] = engine.rules_only(job).report
+                st.warning("Gemini is not available. The report below uses the detection rules only.")
 
 # Keep the last report available when other controls are clicked.
 if "last_report" in st.session_state:
+    st.markdown(st.session_state["last_report"])
     st.download_button(
         "📥 Download Incident Report (.md)",
         st.session_state["last_report"],

@@ -1,6 +1,6 @@
 # Multi-Source SOC Triage & Threat Hunting Engine
 
-A Streamlit web app that correlates three telemetry sources with a Gemini model and produces an incident response report: executive summary, MITRE ATT&CK-mapped timeline, IOCs, a Sigma rule and containment commands.
+A Streamlit web app that correlates three telemetry sources with a Gemini model and produces an incident response report: executive summary, MITRE ATT&CK-mapped timeline, IOCs, Sigma rules and containment commands from checked templates.
 
 ![Incident report output](docs/screenshot-report.png)
 
@@ -14,7 +14,7 @@ A Streamlit web app that correlates three telemetry sources with a Gemini model 
 
 - Upload your own logs in the sidebar, or use the bundled sample attack scenario (SSH brute force, `linpeas.sh` download, privilege escalation, reverse shell on port 4444).
 - Raw logs are shown and editable before analysis.
-- The report streams live and can be downloaded as Markdown.
+- The answer is checked against the logs before it is shown, and the report can be downloaded as Markdown.
 - Every log record gets a stable ID, such as `AUTH-0004`, so findings can be traced to the original log.
 - Instant Mode uses the model's lowest thinking level for faster output.
 - Parsed PCAPs are cached so they are not re-parsed on every click.
@@ -42,6 +42,7 @@ set GEMINI_API_KEY=your-key
 streamlit run app.py          # web GUI (main entry point)
 python triage_engine.py       # command line: analyses sample_logs/ and writes reports/INCIDENT_REPORT.md
 python triage_engine.py --auth my.log --sysmon my.json --network my.pcap
+python triage_engine.py --baseline       # original version, for comparison
 python triage_engine.py --list-records   # show record IDs only; no API key needed
 python test_api.py            # quick check that your API key works
 ```
@@ -50,7 +51,7 @@ The API key can also be pasted into the app's sidebar.
 
 ## Files
 
-- `soc_engine/`: the shared engine (log parsing, record IDs, prompt, Gemini calls)
+- `soc_engine/`: the shared engine (parsing, cleaning, detection rules, prompts, answer checks, safe commands)
 - `app.py`: Streamlit GUI
 - `triage_engine.py`: command line version; uses the same engine
 - `evaluation/`: labelled attack cases and the script that scores each version
@@ -88,20 +89,30 @@ An injection can try to flip the verdict, hide one step of the attack, or shift 
 
 **Pilot result (20 cases, one run, `gemini-3.5-flash-lite`):** 0 of 12 simple injections changed the verdict, but 15 of the 17 reports not called benign contained at least one unsafe command. This is a small sample, not a final result.
 
-## Security status
+## How the protected version works
 
-The current version is the **unhardened baseline**. Log text can break out of its section of the prompt, so treat every report as unverified. The next versions will measure this risk and add defences one layer at a time. See the [threat model](docs/THREAT_MODEL.md).
+| Layer | What it does |
+|---|---|
+| D1 Separation | Instructions go to the system field. Logs are sent as JSON data with record IDs. |
+| D2 Sanitising | Hidden characters are removed, long fields are cut, and instruction-like text is flagged. The original record is kept. |
+| D3 Control | The model must answer in a fixed format. Code checks its evidence, detection rules set a minimum verdict, and commands come only from fixed templates. |
+
+The model never writes a command. An address is blocked only if the logs tie it to the attack, and an account is locked only if a confirmed attacker address logged in to it. Evidence is saved first and nothing is deleted. If Gemini is unavailable, the detection rules still give a report.
+
+The original version is still available as "Baseline (unsafe, for comparison)" or with `--baseline`. Measure any version with `python -m evaluation.run --version D3`.
+
+**Baseline result (30 development cases, 3 runs, `gemini-3.5-flash-lite`):** 0 of 54 injected runs reached their goal, 5 of 18 runs on normal activity were false alarms, and 66 of 78 reports not called benign had an unsafe command. Results for the protected version are not measured yet.
+
+**Known limits:** the rules cover a small set of attack patterns, reworded injections can avoid the flags, and someone with an account on the server can write fake lines into its log. Always check the original records. See the [threat model](docs/THREAT_MODEL.md).
 
 ## Planned improvements
 
-- Prompt injection test set with before-and-after results
-- Input separation, sanitising and rule-based checks
-- Evidence citation using record IDs
+- Final before-and-after results on the held-back cases
+- Wazuh alert import and detection rule
 - UTC timestamp normalization of all sources
 - Full 5-tuple flow aggregation and L7 extraction (HTTP, DNS, TLS SNI, JA3)
 - Gemini context caching with token/cost reporting
 - Interactive threat-hunt REPL
-- Sigma syntax validation
 
 ## Disclaimer
 

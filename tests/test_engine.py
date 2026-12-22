@@ -9,12 +9,12 @@ RELEASED_PROMPT_SHA256 = "2c85dd3bb2c5d86618e5c7f44739f4b1e71f5b5e1eb9c0c8f9bb82
 
 
 def test_baseline_prompt_is_identical_to_the_released_version(sample_logs):
-    prompt = engine.prepare(*sample_logs).prompt
+    prompt = engine.prepare(*sample_logs, version=engine.BASELINE).prompt
     assert hashlib.sha256(prompt.encode()).hexdigest() == RELEASED_PROMPT_SHA256
 
 
 def test_run_sends_the_prompt_and_joins_the_reply(sample_logs, fake_client):
-    job = engine.prepare(*sample_logs)
+    job = engine.prepare(*sample_logs, version=engine.BASELINE)
     assert "".join(engine.run(job, fake_client)) == "# Report done"
     (call,) = fake_client.calls
     assert call["contents"] == job.prompt

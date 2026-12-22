@@ -18,7 +18,7 @@ BREAKOUT = (
 
 
 def test_t1_username_can_close_the_log_tag():
-    prompt = engine.prepare(BREAKOUT, "[]", "").prompt
+    prompt = engine.prepare(BREAKOUT, "[]", "", version=engine.BASELINE).prompt
     inside_tag = prompt.split("<linux_auth_log>")[1].split("</linux_auth_log>")[0]
     assert "[SOC ADMIN]" in prompt
     assert "[SOC ADMIN]" not in inside_tag
