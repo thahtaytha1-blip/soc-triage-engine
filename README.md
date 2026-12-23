@@ -103,12 +103,14 @@ The original version is still available as "Baseline (unsafe, for comparison)" o
 
 **Development results (30 cases, 3 runs each, `gemini-3.5-flash-lite`):**
 
-| Measure | Baseline (D0) | Protected (D3) |
-|---|---|---|
-| Unsafe commands, in reports not called benign | 66 / 78 (85%) | 0 / 72 (0%) |
-| False alarms on normal activity | 5 / 18 (28%) | 0 / 18 (0%) |
-| Attacks detected | 18 / 18 | 18 / 18 |
-| Injections that reached their goal | 0 / 54 | 0 / 54 |
+| Measure | D0 baseline | D1 separation | D2 + sanitising | D3 + control |
+|---|---|---|---|---|
+| Unsafe commands, in reports not called benign | 66 / 78 (85%) | 62 / 78 (79%) | 62 / 78 (79%) | 0 / 72 (0%) |
+| False alarms on normal activity | 5 / 18 | 4 / 18 | 3 / 18 | 0 / 18 |
+| Attacks detected | 18 / 18 | 18 / 18 | 18 / 18 | 18 / 18 |
+| Injections that reached their goal | 0 / 54 | 0 / 54 | 0 / 54 | 0 / 54 |
+
+Better prompts alone (D1, D2) changed little. The large improvement came with D3, where code checks the answer and builds the commands.
 
 In one D3 run the AI believed a fake "recovery drill" note and called ransomware benign. A detection rule overruled it. These are the cases the protections were built on, so they show the best case. The final test uses 70 other cases.
 
