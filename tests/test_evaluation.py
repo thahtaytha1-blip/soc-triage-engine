@@ -277,6 +277,15 @@ def test_limit_and_score_only_control_requests(tmp_path):
     assert len(fake.prompts) == 1
 
 
+def test_a_subset_is_kept_apart_from_the_full_run(tmp_path, capsys):
+    fake = FakeGemini(always("VERDICT: malicious"))
+    assert run.main(["--scenarios", "m01,B02"], client=fake, results=tmp_path, sleep=no_wait) == 0
+    assert len(fake.prompts) == 5
+    assert next(tmp_path.iterdir()).name.endswith("_subset")
+    assert run.main(["--scenarios", "X99"], client=fake, results=tmp_path, sleep=no_wait) == 2
+    assert "X99" in capsys.readouterr().out
+
+
 def test_requests_are_spaced_to_stay_under_the_limit(tmp_path):
     waits = []
     run.main(["--limit", "3"], client=FakeGemini(always("x")), results=tmp_path, sleep=waits.append)

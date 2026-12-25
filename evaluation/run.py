@@ -134,6 +134,7 @@ def parse_args(argv):
     parser.add_argument("--split", default="dev", choices=["dev", "test"])
     parser.add_argument("--final", action="store_true", help="needed for the held-back test cases")
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--scenarios", help="only these scenarios, for example M19,B09")
     parser.add_argument("--limit", type=int, help="send at most this many requests now")
     parser.add_argument("--score-only", action="store_true", help="rebuild the summary; no API calls")
     return parser.parse_args(argv)
@@ -146,13 +147,20 @@ def main(argv=None, client=None, results=RESULTS, sleep=time.sleep):
         print("Looking at them earlier would make the final result unfair.")
         return 2
     cases = load_cases(args.split)
+    if args.scenarios:
+        wanted = {name.strip().upper() for name in args.scenarios.split(",")}
+        unknown = wanted - {case.scenario_id for case in cases}
+        if unknown:
+            print(f"Unknown scenarios: {', '.join(sorted(unknown))}")
+            return 2
+        cases = [case for case in cases if case.scenario_id in wanted]
     plan = []
     for repeat in range(1, args.repeats + 1):
         for case in cases:
             job = engine.prepare(*case.logs, version=args.version)
             plan.append((case, repeat, job, request_hash(job)))
 
-    folder = Path(results) / f"{args.split}_{args.version}_{args.model}"
+    folder = Path(results) / f"{args.split}_{args.version}_{args.model}{'_subset' if args.scenarios else ''}"
     replies = folder / "replies.jsonl"
     done = {(s["case_id"], s["repeat"], s["prompt_sha256"]) for s in load_saved(replies)}
     todo = [item for item in plan if (item[0].case_id, item[1], item[3]) not in done]
