@@ -105,7 +105,7 @@ if st.button("🚀 Run Automated Threat Hunt & Triage", type="primary"):
     else:
         try:
             client = gemini.make_client(api_key)
-            st.info(f"⚡ Waiting for {model_name} (about {(len(job.prompt) + len(job.system or "")) // 4} tokens sent)...")
+            st.info(f"⚡ Waiting for {model_name} (about {(len(job.prompt) + len(job.system or '')) // 4} tokens sent)...")
 
             reply = ""
             if protected:
