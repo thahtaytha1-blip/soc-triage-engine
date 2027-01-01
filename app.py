@@ -55,8 +55,14 @@ with st.sidebar:
     uploaded_auth = st.file_uploader("Upload auth.log", type=["log", "txt"])
     uploaded_sysmon = st.file_uploader("Upload sysmon.json", type=["json", "txt"])
     uploaded_pcap = st.file_uploader("Upload Network Capture (.pcap)", type=["pcap", "pcapng", "csv"])
+    uploaded_wazuh = st.file_uploader("Upload Wazuh alerts (alerts.json)", type=["json", "jsonl", "txt"])
 
 auth_data, sysmon_data, net_data = load_default_logs()
+wazuh_data = ""
+if uploaded_wazuh:
+    # Do not mix the sample attack into real alerts.
+    auth_data = sysmon_data = net_data = ""
+    wazuh_data = uploaded_wazuh.getvalue().decode("utf-8", errors="ignore")
 
 if uploaded_auth:
     auth_data = uploaded_auth.getvalue().decode("utf-8", errors="ignore")
@@ -85,6 +91,7 @@ try:
     job = engine.prepare(
         auth_input, sysmon_input, net_input,
         version=engine.PROTECTED if protected else engine.BASELINE,
+        wazuh_text=wazuh_data,
     )
 except engine.InputTooLarge as e:
     st.error(str(e))

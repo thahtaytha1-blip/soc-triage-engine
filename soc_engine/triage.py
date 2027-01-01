@@ -62,11 +62,14 @@ def code(text):
     return f"`{text}`" if text else ""
 
 
-def finish(model_text, auth_text, sysmon_text, network_text):
+def finish(model_text, auth_text, sysmon_text, network_text, wazuh_text=""):
     """Check the answer against the logs and build the final report."""
-    records = parse_all(auth_text, sysmon_text, network_text)
+    records = parse_all(auth_text, sysmon_text, network_text, wazuh_text)
     by_id = {r.record_id: r for r in records}
     log_text = "\n".join((auth_text, sysmon_text, network_text))
+    for r in records:
+        if r.record_id.startswith("WAZ-"):
+            log_text += "\n" + "\n".join((r.raw, *map(str, r.fields.values())))
     facts = read_facts(records)
     findings = run_rules(records, facts)
     answer = read_answer(model_text)

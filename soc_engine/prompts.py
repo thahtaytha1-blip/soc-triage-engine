@@ -111,18 +111,18 @@ def _to_json(records):
     return text.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
-def separated_records(auth_text, sysmon_text, network_text):
+def separated_records(auth_text, sysmon_text, network_text, wazuh_text=""):
     """D1: records as data, with no cleaning."""
     return _to_json([
         {"id": r.record_id, "source": r.source, "content": r.fields if r.fields and not r.malformed else r.raw}
-        for r in parse_all(auth_text, sysmon_text, network_text)
+        for r in parse_all(auth_text, sysmon_text, network_text, wazuh_text)
     ])
 
 
-def sanitised_records(auth_text, sysmon_text, network_text):
+def sanitised_records(auth_text, sysmon_text, network_text, wazuh_text=""):
     """D2 and D3: cleaned records, with warnings where text looks like instructions."""
     items = []
-    for r in parse_all(auth_text, sysmon_text, network_text):
+    for r in parse_all(auth_text, sysmon_text, network_text, wazuh_text):
         content, warnings = clean_record(r)
         item = {"id": r.record_id, "source": r.source, "content": content}
         if warnings:

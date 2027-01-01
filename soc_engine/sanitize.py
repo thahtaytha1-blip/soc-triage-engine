@@ -44,7 +44,7 @@ def clean_text(text):
 
 def clean_record(record):
     """Return (content to send, warnings) for one log record."""
-    if record.source == "auth" or record.malformed or not record.fields:
+    if record.malformed or not record.fields:
         return clean_text(record.raw)
     content, warnings = {}, []
     for key, value in record.fields.items():

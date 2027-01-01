@@ -8,12 +8,15 @@ import ipaddress
 import re
 from dataclasses import dataclass, field
 
+from .records import SYSLOG_TIME
+
 HIGH = "high"  # enough on its own to call the logs malicious
 MEDIUM = "medium"  # must at least be reviewed by a person
 
-_AUTH_LINE = re.compile(r"^\w{3}\s+\d+\s[\d:]+\s\S+\s(?P<program>[^\s:\[]+)(?:\[\d+\])?:\s(?P<message>.*)$")
+_AUTH_LINE = re.compile(r"^" + SYSLOG_TIME + r"\s\S+\s(?P<program>[^\s:\[]+)(?:\[\d+\])?:\s(?P<message>.*)$")
 # The greedy start makes this match the LAST address, which sshd wrote itself.
 _SSH_SOURCE = re.compile(r"^(?P<start>.*) from (?P<ip>[0-9a-fA-F.:]+) port \d+(?: ssh2)?(?: \[preauth\])?$")
+_SSH_PROGRAMS = {"sshd", "sshd-session"}  # newer OpenSSH logs as sshd-session
 _ACCOUNT = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _SHELLS = r"(?:/\w+)*/?(?:ba|da|z|k)?sh"
 
@@ -76,7 +79,7 @@ def _auth_parts(record):
 
 def _read_login(record):
     program, message = _auth_parts(record)
-    source = _SSH_SOURCE.match(message) if program == "sshd" else None
+    source = _SSH_SOURCE.match(message) if program in _SSH_PROGRAMS else None
     if not source or not is_address(source["ip"]):
         return None
     start = source["start"]
@@ -212,6 +215,21 @@ def _command_findings(records):
     return findings
 
 
+WAZUH_HIGH_LEVEL = 12  # "high importance event" in the Wazuh rule levels
+
+
+def _high_wazuh_alerts(records):
+    """The AI must not close an alert that Wazuh itself rates as very important."""
+    hits = tuple(
+        r.record_id for r in records
+        if r.record_id.startswith("WAZ-") and r.fields.get("Wazuh_Level", "").isdecimal()
+        and int(r.fields["Wazuh_Level"]) >= WAZUH_HIGH_LEVEL
+    )
+    if not hits:
+        return []
+    return [Finding("wazuh_high_level", MEDIUM, "-", f"Wazuh gave this alert level {WAZUH_HIGH_LEVEL} or higher", hits)]
+
+
 def _merge(findings):
     """Join findings of the same rule into one."""
     merged = {}
@@ -229,7 +247,8 @@ def _merge(findings):
 
 def run_rules(records, facts=None):
     facts = facts or read_facts(records)
-    return _merge(_guessing_then_login(facts) + _outside_password_login(facts) + _command_findings(records))
+    return _merge(_guessing_then_login(facts) + _outside_password_login(facts) + _command_findings(records)
+                  + _high_wazuh_alerts(records))
 
 
 def _sigma(title, rule_id, attack_id, selection):

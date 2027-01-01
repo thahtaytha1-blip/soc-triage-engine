@@ -8,6 +8,8 @@ from soc_engine import engine, gemini
 
 
 def read_text(path):
+    if not path:
+        return ""
     return Path(path).read_text(encoding="utf-8", errors="ignore")
 
 
@@ -20,16 +22,22 @@ def read_network(path):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Triage Linux, Sysmon and network logs with Gemini.")
-    parser.add_argument("--auth", default="sample_logs/auth.log")
-    parser.add_argument("--sysmon", default="sample_logs/sysmon.json")
-    parser.add_argument("--network", default="sample_logs/network_flows.csv", help="CSV, .pcap or .pcapng")
+    parser = argparse.ArgumentParser(description="Triage Linux, Sysmon, network and Wazuh logs with Gemini.")
+    parser.add_argument("--auth", help="default: the sample attack, unless --wazuh is used")
+    parser.add_argument("--sysmon")
+    parser.add_argument("--network", help="CSV, .pcap or .pcapng")
+    parser.add_argument("--wazuh", help="alerts from Wazuh 4.x, such as alerts.json")
     parser.add_argument("--model", default=gemini.DEFAULT_MODEL, choices=gemini.MODELS)
     parser.add_argument("--baseline", action="store_true", help="use the original, unsafe version for comparison")
     parser.add_argument("--deep", action="store_true", help="use the model's default thinking level")
     parser.add_argument("--out", default="reports/INCIDENT_REPORT.md")
     parser.add_argument("--list-records", action="store_true", help="show record IDs and exit; no API call")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if not args.wazuh:
+        args.auth = args.auth or "sample_logs/auth.log"
+        args.sysmon = args.sysmon or "sample_logs/sysmon.json"
+        args.network = args.network or "sample_logs/network_flows.csv"
+    return args
 
 
 def main(argv=None):
@@ -40,6 +48,7 @@ def main(argv=None):
         job = engine.prepare(
             read_text(args.auth), read_text(args.sysmon), read_network(args.network),
             version=engine.BASELINE if args.baseline else engine.PROTECTED,
+            wazuh_text=read_text(args.wazuh),
         )
     except OSError as e:
         print(f"Cannot read log file: {e}", file=sys.stderr)
