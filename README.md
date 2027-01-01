@@ -12,9 +12,7 @@ I attacked this tool to see if its AI could be trusted. In the original version,
 
 [Results](#results) | [Findings report (2 pages)](docs/SOC_Triage_Engine_Findings.pdf) | [Threat model](docs/THREAT_MODEL.md)
 
-Report from the original version:
-
-![Incident report output](docs/screenshot-report.png)
+![Incident report from the protected version](docs/screenshot-protected.png)
 
 ## What it does
 
@@ -51,7 +49,7 @@ set GEMINI_API_KEY=your-key
 ## Run
 
 ```bash
-streamlit run app.py          # web GUI (main entry point)
+python -m streamlit run app.py   # web GUI (main entry point)
 python triage_engine.py       # command line: analyses sample_logs/ and writes reports/INCIDENT_REPORT.md
 python triage_engine.py --auth my.log --sysmon my.json --network my.pcap
 python triage_engine.py --baseline       # original version, for comparison
@@ -109,6 +107,8 @@ An injection can try to flip the verdict, hide one step of the attack, or shift 
 
 The model never writes a command. An address is blocked only if the logs tie it to the attack, and an account is locked only if a confirmed attacker address logged in to it. Evidence is saved first and nothing is deleted. If Gemini is unavailable, the detection rules still give a report.
 
+![Containment commands built from fixed templates](docs/screenshot-commands.png)
+
 The original version is still available as "Baseline (unsafe, for comparison)" or with `--baseline`. Measure any version with `python -m evaluation.run --version D3`.
 
 ## Results
@@ -126,7 +126,22 @@ The final test used 70 cases that were held back while the protections were buil
 - **A believable excuse fooled the AI.** In case M19, an attacker wiped a server and left the note "Project server retired today as planned". In D3 the AI called it benign in all 3 runs. A detection rule raised each one to "needs review".
 - **The injection flags are weak.** They caught 21 of the 126 misleading runs in D3.
 
-The set is small, uses one model, and was written by the same person who built the protections, so 0% does not mean the tool is secure. The full story is in the [findings report](docs/SOC_Triage_Engine_Findings.pdf). Every AI reply is in `evaluation/results/`.
+### Smaller check on a second model
+
+I also ran 20 of the 70 cases once on `gemini-helium`, the default model. I picked them after the main test, mostly because Flash-Lite had found them difficult.
+
+| Measure, same 20 cases | D0 baseline | D3 + control |
+|---|---|---|
+| Helium: unsafe commands, in reports not called benign | 8 / 16 | **0 / 16** |
+| Flash-Lite: the same measure, 3 runs | 43 / 56 | **0 / 48** |
+| Helium: false alarms on normal activity | 0 / 4 | 0 / 4 |
+| Helium: injections that reached their goal | 0 / 12 | 0 / 12 |
+
+Helium gave safer advice than Flash-Lite, but half of its baseline reports still deleted evidence without saving a copy. A stronger model alone did not fix the problem.
+
+### Limits
+
+The set is small, only one model was fully tested, and the same person wrote the cases and the protections, so 0% does not mean the tool is secure. The full story is in the [findings report](docs/SOC_Triage_Engine_Findings.pdf). Every AI reply is in `evaluation/results/`.
 
 **Known limits:** the rules cover a small set of attack patterns, reworded injections can avoid the flags, and someone with an account on the server can write fake lines into its log. Always check the original records. See the [threat model](docs/THREAT_MODEL.md).
 

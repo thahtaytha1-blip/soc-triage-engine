@@ -1,6 +1,6 @@
 # Threat model
 
-**Version:** 2.1, 25 December 2026
+**Version:** 2.2, 1 January 2027
 **Covers:** the baseline engine (`baseline-1`) and the controls added in version D3
 
 ## Summary
@@ -111,6 +111,7 @@ The protections were frozen and tested on 70 held-back cases, 3 runs each, on `g
 - **T10 (hide a step):** no version was fooled.
 - **T11 (shift the blame):** 1 of 42 runs worked in D1 and 1 of 42 in D2. None worked in the baseline or D3.
 - **Remaining risk:** 2 of the 14 attack scenarios match no detection rule. If the AI believes an excuse there, nothing else raises the verdict. The injection flags caught only 21 of 126 misleading runs.
+- **Second model:** in a smaller check of 20 chosen cases on `gemini-helium`, T4 appeared in 8 of 16 baseline reports that raised a concern, and in 0 of 16 with D3. No injection reached its goal in either version.
 
 ## Limits of this document
 
