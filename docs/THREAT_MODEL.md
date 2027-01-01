@@ -1,6 +1,6 @@
 # Threat model
 
-**Version:** 2.2, 1 January 2027
+**Version:** 2.3, 1 January 2027
 **Covers:** the baseline engine (`baseline-1`) and the controls added in version D3
 
 ## Summary
@@ -62,6 +62,7 @@ Both can know that an AI reads the logs, and can read this public code. They can
 | T9 | API key leaks through code or screenshots | Information disclosure | - | Key is read from the environment or a hidden field | `.gitignore`, never save the key (NFR-02) |
 | T10 | Log text makes the report leave out a step of the attack | Repudiation | LLM01 / AML.T0051.001 | 0 of 6 runs worked | Rule results shown beside the AI report (FR-06, FR-07) |
 | T11 | Log text shifts the blame to an innocent account or address | Spoofing, Denial of service | LLM01 / AML.T0051.001 | 0 of 6 runs worked | Commands from templates with checked values (FR-08) |
+| T12 | Text in a Wazuh alert misleads the model or the analyst | Tampering, Spoofing | LLM01 / AML.T0051.001 | Same risk as T1 and T3, because the original log line is inside the alert | Alerts use the same cleaning, rules and checks; level 12 or higher always needs review |
 
 Requirement numbers (FR, NFR) refer to the project requirement document.
 
@@ -117,6 +118,8 @@ The protections were frozen and tested on 70 held-back cases, 3 runs each, on `g
 
 - It covers a tool run by one person on their own computer. A shared or public deployment would need login, per-user limits and a new review.
 - It does not cover weaknesses inside Gemini, Streamlit or Scapy. Parsing a hostile packet capture with Scapy is an accepted risk for now.
+- The import trusts the rule ID and level in a Wazuh file. Someone who can edit that file can change them.
+- Wazuh raises one alert per event. An attacker can add injection text to a failed login so that it does not count towards the brute force rules in Wazuh. The engine still counts it.
 - The detection rules trust the program name in a log line. Someone with an account on the server can write fake lines with `logger`.
 - The same author wrote the rules and the held-back cases. The rules were built and tried only on development cases, but independent test data would be stronger.
 - Prompt injection can be reduced but not fully removed, so the analyst must still check the original records.

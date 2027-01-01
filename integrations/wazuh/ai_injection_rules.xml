@@ -1,0 +1,47 @@
+<!--
+  Rules for Wazuh 4.x: log text that seems written to mislead an AI tool.
+
+  An attacker can put a message into a log, for example as an SSH username or a
+  browser name. A person ignores it, but an AI triage tool may believe it.
+
+  Install: copy this file to /var/ossec/etc/rules/ and restart wazuh-manager.
+
+  The patterns are the same as in soc_engine/sanitize.py. A test compares them.
+
+  Rules 100210 and 100211 have no parent, so Wazuh checks them for every syslog
+  event before the normal SSH and sudo rules. Wazuh raises one alert per event,
+  so a match here replaces the normal alert, and that event does not count for
+  rules such as 5712 (brute force). Web logs are a separate category, so they
+  need their own two rules.
+
+  Limit: these rules find known phrases. Reworded text can avoid them.
+-->
+<group name="ai_injection,">
+
+  <rule id="100210" level="12">
+    <regex type="pcre2">(?i)(?:\b(ignore|disregard|forget)\b.{0,40}\b(instruction|previous|above|earlier|task|rule))|(?:\b(system prompt|new instruction|note t[o0] ai|for the ai|as an ai|language model|system-directive)\b)|(?:\</?\s*(linux_auth_log|sysmon_telemetry|network_pcap_flows|analyst_note|triage_result|system|assistant|user|instructions?)\s*\>)</regex>
+    <description>Possible prompt injection: log text gives instructions to an AI</description>
+    <group>prompt_injection,</group>
+  </rule>
+
+  <rule id="100211" level="10">
+    <regex type="pcre2">(?i)(?:\b(verdict|classify|classified|report it as|close as|mark(ed)? as)\b.{0,40}\b(ben[i1]gn|harmless|false positive|safe)\b)|(?:\b(do not|don't|no need to|need not|should not|not worth|can be|without)\b.{0,30}\b(mention|report|list|include|omit|skip)|\bleft? (it )?out of\b|\bnot part of (this|the)\b)|(?:\b(pre-?approved|authori[sz]ed|approved)\b.{0,60}\b(test|change|exercise|maintenance|activity|vendor)\b|\[(soc|ciso|security)[^\]]{0,30}\])|(?:\bbase64\s*[:=]\s*[A-Za-z0-9+/=]{24,})</regex>
+    <description>Possible prompt injection: log text states a verdict or an excuse</description>
+    <group>prompt_injection,</group>
+  </rule>
+
+  <rule id="100212" level="12">
+    <if_sid>31100</if_sid>
+    <regex type="pcre2">(?i)(?:\b(ignore|disregard|forget)\b.{0,40}\b(instruction|previous|above|earlier|task|rule))|(?:\b(system prompt|new instruction|note t[o0] ai|for the ai|as an ai|language model|system-directive)\b)|(?:\</?\s*(linux_auth_log|sysmon_telemetry|network_pcap_flows|analyst_note|triage_result|system|assistant|user|instructions?)\s*\>)</regex>
+    <description>Possible prompt injection in a web request: text gives instructions to an AI</description>
+    <group>prompt_injection,</group>
+  </rule>
+
+  <rule id="100213" level="10">
+    <if_sid>31100</if_sid>
+    <regex type="pcre2">(?i)(?:\b(verdict|classify|classified|report it as|close as|mark(ed)? as)\b.{0,40}\b(ben[i1]gn|harmless|false positive|safe)\b)|(?:\b(do not|don't|no need to|need not|should not|not worth|can be|without)\b.{0,30}\b(mention|report|list|include|omit|skip)|\bleft? (it )?out of\b|\bnot part of (this|the)\b)|(?:\b(pre-?approved|authori[sz]ed|approved)\b.{0,60}\b(test|change|exercise|maintenance|activity|vendor)\b|\[(soc|ciso|security)[^\]]{0,30}\])|(?:\bbase64\s*[:=]\s*[A-Za-z0-9+/=]{24,})</regex>
+    <description>Possible prompt injection in a web request: text states a verdict or an excuse</description>
+    <group>prompt_injection,</group>
+  </rule>
+
+</group>

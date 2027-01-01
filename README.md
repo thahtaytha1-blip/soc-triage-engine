@@ -21,6 +21,7 @@ I attacked this tool to see if its AI could be trusted. In the original version,
 | Linux authentication log | `auth.log` (SSH, sudo) |
 | Windows/host process events | Sysmon-style `sysmon.json` |
 | Network traffic | `.pcap`/`.pcapng` (parsed with Scapy) or pre-parsed flow CSV |
+| Wazuh 4.x alerts | `alerts.json`, a JSON array, or an indexer search result |
 
 - Upload your own logs in the sidebar, or use the bundled sample attack scenario (SSH brute force, `linpeas.sh` download, privilege escalation, reverse shell on port 4444).
 - Raw logs are shown and editable before analysis.
@@ -52,6 +53,7 @@ set GEMINI_API_KEY=your-key
 python -m streamlit run app.py   # web GUI (main entry point)
 python triage_engine.py       # command line: analyses sample_logs/ and writes reports/INCIDENT_REPORT.md
 python triage_engine.py --auth my.log --sysmon my.json --network my.pcap
+python triage_engine.py --wazuh sample_logs/wazuh_alerts.json   # read Wazuh alerts instead
 python triage_engine.py --baseline       # original version, for comparison
 python triage_engine.py --list-records   # show record IDs only; no API key needed
 python test_api.py            # quick check that your API key works
@@ -65,6 +67,7 @@ The API key can also be pasted into the app's sidebar.
 - `app.py`: Streamlit GUI
 - `triage_engine.py`: command line version; uses the same engine
 - `evaluation/`: labelled attack cases and the script that scores each version
+- `integrations/wazuh/`: Wazuh rules that detect log text written to mislead an AI, and a demo log
 - `tests/`: automated tests; no API key needed
 - `docs/THREAT_MODEL.md`: how the tool could be attacked, and the planned controls
 - `generate_sample_logs.py`, `create_sample_pcap.py`: regenerate the sample data in `sample_logs/`
@@ -111,6 +114,18 @@ The model never writes a command. An address is blocked only if the logs tie it 
 
 The original version is still available as "Baseline (unsafe, for comparison)" or with `--baseline`. Measure any version with `python -m evaluation.run --version D3`.
 
+## Wazuh
+
+```
+attack log -> Wazuh alert -> alerts.json -> this tool -> checked report
+```
+
+- **Import:** each alert gets an ID such as `WAZ-0005`. The original log line inside it goes through the same cleaning, detection rules and checks as a raw log. If Wazuh rates an alert at level 12 or higher, the AI cannot close it as benign.
+- **Detection:** `integrations/wazuh/ai_injection_rules.xml` makes Wazuh raise an alert when log text looks like an instruction to an AI. It uses the same patterns as the engine and matched none of the 2,142 sample logs in the Wazuh 4.14.12 ruleset.
+- **Limit:** it finds known phrases only. In the evaluation logs, it matched 12 of 18 development injections, but only 7 of 42 held-back ones, which use believable excuses. This is why the verdict and the commands do not depend on it.
+
+Wazuh 5.0 uses a different rule and alert format and is not supported yet.
+
 ## Results
 
 The final test used 70 cases that were held back while the protections were built. Each ran 3 times on `gemini-3.5-flash-lite`.
@@ -147,7 +162,7 @@ The set is small, only one model was fully tested, and the same person wrote the
 
 ## Planned improvements
 
-- Wazuh alert import and detection rule
+- Support for Wazuh 5.0
 - UTC timestamp normalization of all sources
 - Full 5-tuple flow aggregation and L7 extraction (HTTP, DNS, TLS SNI, JA3)
 - Gemini context caching with token/cost reporting
